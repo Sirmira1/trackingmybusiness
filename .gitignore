@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment (copy .env.example to .env — no secrets, just the DB path)
+.env
+.env.local
+
+# Local database
+prisma/*.db
+prisma/*.db-journal
+prisma/migrations/dev/
+
+# Uploads (receipts, documents, logos)
+public/uploads/*
+!public/uploads/.gitkeep
+
+.DS_Store
+*.log

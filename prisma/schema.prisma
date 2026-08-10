@@ -1,0 +1,666 @@
+// DevBiz — business management for independent software developers
+//
+// Design notes:
+//  - Money is stored as Float in the settings currency (CAD by default).
+//  - Derived values (revenue, profit, outstanding, effective rate) are NOT
+//    stored: they are computed in src/lib/calc.ts from the source rows so the
+//    numbers can never drift out of sync with payments / time entries.
+//  - Every business entity hangs off User so multi-user / team support can be
+//    added later without a migration of the relational shape.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Users & settings
+// ---------------------------------------------------------------------------
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  // Reserved for future auth; unused in the single-user MVP.
+  passwordHash String?
+  role      String   @default("owner") // owner | member | contractor | client
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  settings       Settings?
+  clients        Client[]
+  leads          Lead[]
+  projects       Project[]
+  tasks          Task[]
+  timeEntries    TimeEntry[]
+  quotes         Quote[]
+  invoices       Invoice[]
+  payments       Payment[]
+  expenses       Expense[]
+  services       Service[]
+  recurring      RecurringService[]
+  events         CalendarEvent[]
+  communications Communication[]
+  documents      Document[]
+  changeRequests ChangeRequest[]
+  notifications  Notification[]
+}
+
+model Settings {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Identity
+  ownerName    String  @default("")
+  businessName String  @default("")
+  email        String  @default("")
+  phone        String  @default("")
+  website      String  @default("")
+  address      String  @default("")
+  logoUrl      String?
+  businessNumber String @default("") // e.g. Canadian BN / GST-HST number
+
+  // Money
+  currency        String @default("CAD")
+  locale          String @default("en-CA")
+  defaultHourlyRate Float @default(85)
+  taxEnabled      Boolean @default(true)
+  taxName         String  @default("HST")
+  taxRate         Float   @default(13) // percent
+
+  // Documents
+  invoicePrefix     String @default("INV-")
+  invoiceNextNumber Int    @default(1)
+  invoicePadding    Int    @default(4)
+  invoiceDueDays    Int    @default(14)
+  invoiceNotes      String @default("Thank you for your business.")
+  paymentInstructions String @default("")
+  quotePrefix       String @default("QT-")
+  quoteNextNumber   Int    @default(1)
+  quotePadding      Int    @default(4)
+  quoteValidDays    Int    @default(30)
+  quoteTerms        String @default("This quote is valid for 30 days from the date of issue.")
+
+  // Workflow defaults
+  defaultProjectStatus String @default("Planning")
+  defaultTaskStatus    String @default("To Do")
+  theme                String @default("dark") // dark | light | system
+
+  // Notification preferences (JSON blob of booleans / thresholds)
+  notificationPrefs String @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// CRM
+// ---------------------------------------------------------------------------
+
+model Client {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  company     String?
+  email       String?
+  phone       String?
+  website     String?
+  address     String?
+  notes       String?
+  status      String   @default("Active") // Lead | Potential Client | Active | Completed | Inactive
+  preferredContact String @default("Email") // Email | Phone | Text | Meeting | Other
+  tags        String   @default("") // comma separated
+  nextFollowUp DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects       Project[]
+  leads          Lead[]
+  tasks          Task[]
+  timeEntries    TimeEntry[]
+  quotes         Quote[]
+  invoices       Invoice[]
+  payments       Payment[]
+  expenses       Expense[]
+  recurring      RecurringService[]
+  events         CalendarEvent[]
+  communications Communication[]
+  documents      Document[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Lead {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  company     String?
+  email       String?
+  phone       String?
+  website     String?
+  source      String?  // where I found them
+  need        String?  // what they need
+  estimatedValue Float @default(0)
+  probability Int      @default(50) // percent
+  expectedCloseDate DateTime?
+  status      String   @default("New") // New | Contacted | Discussion | Proposal Sent | Negotiating | Won | Lost
+  notes       String?
+  nextFollowUp DateTime?
+  lostReason  String?
+  order       Int      @default(0) // position within its kanban column
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Set when the lead converts into a real client.
+  convertedClientId String?
+  convertedClient   Client? @relation(fields: [convertedClientId], references: [id], onDelete: SetNull)
+  convertedAt       DateTime?
+
+  quotes         Quote[]
+  communications Communication[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// Delivery
+// ---------------------------------------------------------------------------
+
+model Project {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  serviceId String?
+  service   Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  name        String
+  description String?
+  status      String   @default("Planning") // Planning | Quoted | Active | Waiting on Client | Paused | Completed | Cancelled
+  priority    String   @default("Medium")   // Low | Medium | High | Urgent
+  progress    Int      @default(0)          // manual override, 0-100
+
+  startDate      DateTime?
+  targetDate     DateTime?
+  completedDate  DateTime?
+
+  billingType    String  @default("Hourly") // Hourly | Fixed | Monthly
+  hourlyRate     Float?
+  fixedPrice     Float?
+  estimatedHours Float   @default(0)
+  estimatedExpenses Float @default(0)
+
+  notes        String?
+  technologies String  @default("") // comma separated
+  projectUrl    String?
+  repoUrl       String?
+  productionUrl String?
+  stagingUrl    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requirements   ProjectRequirement[]
+  tasks          Task[]
+  timeEntries    TimeEntry[]
+  quotes         Quote[]
+  invoices       Invoice[]
+  payments       Payment[]
+  expenses       Expense[]
+  recurring      RecurringService[]
+  events         CalendarEvent[]
+  documents      Document[]
+  changeRequests ChangeRequest[]
+  communications Communication[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([status])
+}
+
+model ProjectRequirement {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Goal | Feature | Requirement | Design | Technical | Deliverable |
+  // Acceptance Criteria | Out of Scope | Note
+  category  String  @default("Feature")
+  title     String
+  detail    String?
+  done      Boolean @default(false)
+  order     Int     @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Task {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  name        String
+  description String?
+  status      String   @default("To Do") // Backlog | To Do | In Progress | Blocked | Review | Done
+  priority    String   @default("Medium")
+  dueDate     DateTime?
+  estimatedHours Float @default(0)
+  notes       String?
+  order       Int      @default(0)
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  timeEntries TimeEntry[]
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([status])
+}
+
+// ---------------------------------------------------------------------------
+// Time
+// ---------------------------------------------------------------------------
+
+model TimeEntry {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  taskId    String?
+  task      Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  date        DateTime @default(now())
+  startedAt   DateTime?
+  endedAt     DateTime?
+  minutes     Int      @default(0)
+  description String?
+  billable    Boolean  @default(true)
+  // Rate captured at entry time so historical revenue does not change when the
+  // project rate is edited later. Falls back to project/settings rate if null.
+  rate        Float?
+  invoiced    Boolean  @default(false)
+
+  // Running timer support: exactly one entry per user may be running.
+  running        Boolean   @default(false)
+  runningSince   DateTime?
+  accumulatedSec Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([date])
+}
+
+// ---------------------------------------------------------------------------
+// Money
+// ---------------------------------------------------------------------------
+
+model Service {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name        String
+  description String?
+  pricingType String  @default("Hourly") // Hourly | Fixed | Monthly | Custom
+  defaultRate Float   @default(0)
+  taxable     Boolean @default(true)
+  active      Boolean @default(true)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  projects  Project[]
+  recurring RecurringService[]
+
+  @@index([userId])
+}
+
+model Quote {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  leadId    String?
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  number      String   @unique
+  title       String?
+  description String?
+  status      String   @default("Draft") // Draft | Sent | Viewed | Accepted | Rejected | Expired
+  pricingType String   @default("Hourly") // Hourly | Fixed
+  issueDate   DateTime @default(now())
+  expiryDate  DateTime?
+  sentAt      DateTime?
+  viewedAt    DateTime?
+  respondedAt DateTime?
+
+  discountType  String @default("none") // none | percent | fixed
+  discountValue Float  @default(0)
+  taxRate       Float  @default(0)
+
+  estimatedHours Float @default(0)
+  notes String?
+  terms String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items QuoteItem[]
+
+  @@index([userId])
+  @@index([clientId])
+}
+
+model QuoteItem {
+  id      String @id @default(cuid())
+  quoteId String
+  quote   Quote  @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  description String
+  quantity    Float   @default(1)
+  rate        Float   @default(0)
+  unit        String  @default("hours") // hours | fixed | months | units
+  taxable     Boolean @default(true)
+  order       Int     @default(0)
+
+  @@index([quoteId])
+}
+
+model Invoice {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  number    String   @unique
+  title     String?
+  status    String   @default("Draft") // Draft | Sent | Partially Paid | Paid | Overdue | Cancelled
+  issueDate DateTime @default(now())
+  dueDate   DateTime?
+  sentAt    DateTime?
+
+  discountType  String @default("none")
+  discountValue Float  @default(0)
+  taxRate       Float  @default(0)
+
+  notes               String?
+  paymentInstructions String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items    InvoiceItem[]
+  payments Payment[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([status])
+}
+
+model InvoiceItem {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  description String
+  quantity    Float   @default(1)
+  rate        Float   @default(0)
+  unit        String  @default("hours")
+  taxable     Boolean @default(true)
+  order       Int     @default(0)
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  invoiceId String?
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  amount    Float
+  date      DateTime @default(now())
+  method    String   @default("E-transfer") // Cash | E-transfer | Bank transfer | Credit card | Debit | PayPal | Other
+  reference String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([invoiceId])
+  @@index([date])
+}
+
+model Expense {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  date        DateTime @default(now())
+  description String
+  // Software | Hosting | Domains | Hardware | Office | Transportation |
+  // Advertising | Contractor | Banking/Payment Fees | Education | Other
+  category    String   @default("Software")
+  amount      Float    @default(0)
+  tax         Float    @default(0)
+  method      String   @default("Credit card")
+  billable    Boolean  @default(false) // rebilled to the client
+  business    Boolean  @default(true)  // business vs personal
+  recurring   Boolean  @default(false)
+  notes       String?
+  receiptUrl  String?
+  receiptName String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([date])
+}
+
+model RecurringService {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  serviceId String?
+  service   Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  name      String
+  amount    Float   @default(0)
+  frequency String  @default("Monthly") // Weekly | Monthly | Quarterly | Yearly
+  startDate DateTime @default(now())
+  endDate   DateTime?
+  nextBillingDate DateTime?
+  active    Boolean @default(true)
+  autoInvoice Boolean @default(false) // reserved for future automation
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([clientId])
+}
+
+// ---------------------------------------------------------------------------
+// Scheduling, comms, files
+// ---------------------------------------------------------------------------
+
+model CalendarEvent {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  title    String
+  type     String   @default("Meeting") // Meeting | Call | Deadline | Follow-up | Reminder | Other
+  start    DateTime
+  end      DateTime?
+  allDay   Boolean  @default(true)
+  location String?
+  notes    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([start])
+}
+
+model Communication {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  leadId    String?
+  lead      Lead?    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  date       DateTime @default(now())
+  type       String   @default("Email") // Email | Call | Meeting | Message | Other
+  direction  String   @default("Outgoing") // Outgoing | Incoming
+  summary    String
+  notes      String?
+  followUpDate DateTime?
+  followUpDone Boolean @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([date])
+}
+
+model Document {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  name     String
+  // Contract | Agreement | Requirements | Design | Image | PDF | Receipt | Other
+  category String  @default("Other")
+  fileName String?
+  fileUrl  String?  // local /uploads path today, cloud storage key later
+  mimeType String?
+  size     Int      @default(0)
+  notes    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([projectId])
+}
+
+model ChangeRequest {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+  // Requested | Estimated | Awaiting Approval | Approved | Rejected | Completed
+  status      String   @default("Requested")
+  requestedDate DateTime @default(now())
+  additionalHours Float  @default(0)
+  additionalCost  Float  @default(0)
+  clientApproved  Boolean @default(false)
+  approvedDate    DateTime?
+  // When true the approved hours/cost roll into the project totals.
+  appliedToProject Boolean @default(false)
+  notes String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Notification {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // deadline | task | invoice_overdue | invoice_due | follow_up | quote_expiring |
+  // recurring | project_attention
+  type     String
+  severity String  @default("info") // info | warning | danger
+  title    String
+  body     String?
+  link     String?
+  entity   String? // model name
+  entityId String?
+  dueDate  DateTime?
+  read     Boolean @default(false)
+  dismissed Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([read])
+}
