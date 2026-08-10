@@ -453,14 +453,42 @@ body {
     size: letter;
   }
 
-  :root {
+  /* Paper is always light, whichever theme the app is in. Redefining the
+     tokens fixes every component at once instead of overriding each one. */
+  :root,
+  :root[data-theme="dark"],
+  :root[data-theme="light"] {
     color-scheme: light;
+
+    --bg: #ffffff;
+    --bg-elevated: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #ffffff;
+    --surface-3: #f3f4f6;
+    --border: #d4d7dd;
+    --border-strong: #9ca3af;
+
+    --text: #101317;
+    --text-muted: #3f4652;
+    --text-faint: #5c6472;
+
+    --accent: #1f2937;
+    --accent-text: #1f2937;
+    --green: #15803d;
+    --amber: #b45309;
+    --red: #b91c1c;
+    --blue: #1d4ed8;
+    --violet: #6d28d9;
+    --cyan: #0e7490;
+
+    --shadow: none;
+    --shadow-lg: none;
   }
 
   html,
   body {
     background: #fff !important;
-    color: #000 !important;
+    color: var(--text) !important;
   }
 
   .no-print,
