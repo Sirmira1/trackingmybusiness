@@ -990,3 +990,120 @@ export async function addRequirement(
     return { ok: false, error: (err as Error).message };
   }
 }
+
+// ---------------------------------------------------------------------------
+// Danger zone
+// ---------------------------------------------------------------------------
+
+/**
+ * Wipes every business record while keeping the account and your business
+ * settings. Used to clear the optional sample data, or to start over.
+ * Guarded by a typed confirmation so it can't happen by accident.
+ */
+export async function clearAllData(confirmation: string): Promise<ActionResult> {
+  if (confirmation !== "DELETE") {
+    return { ok: false, error: 'Type DELETE exactly to confirm.' };
+  }
+  try {
+    const user = await getCurrentUser();
+    const userId = user.id;
+
+    // Children first — SQLite enforces the foreign keys.
+    await prisma.notification.deleteMany({ where: { userId } });
+    await prisma.changeRequest.deleteMany({ where: { userId } });
+    await prisma.projectRequirement.deleteMany({
+      where: { project: { userId } },
+    });
+    await prisma.document.deleteMany({ where: { userId } });
+    await prisma.communication.deleteMany({ where: { userId } });
+    await prisma.calendarEvent.deleteMany({ where: { userId } });
+    await prisma.recurringService.deleteMany({ where: { userId } });
+    await prisma.expense.deleteMany({ where: { userId } });
+    await prisma.payment.deleteMany({ where: { userId } });
+    await prisma.invoiceItem.deleteMany({ where: { invoice: { userId } } });
+    await prisma.invoice.deleteMany({ where: { userId } });
+    await prisma.quoteItem.deleteMany({ where: { quote: { userId } } });
+    await prisma.quote.deleteMany({ where: { userId } });
+    await prisma.timeEntry.deleteMany({ where: { userId } });
+    await prisma.task.deleteMany({ where: { userId } });
+    await prisma.project.deleteMany({ where: { userId } });
+    await prisma.lead.deleteMany({ where: { userId } });
+    await prisma.client.deleteMany({ where: { userId } });
+    await prisma.service.deleteMany({ where: { userId } });
+
+    // Numbering restarts so your first real invoice is #1.
+    await prisma.settings.updateMany({
+      where: { userId },
+      data: { invoiceNextNumber: 1, quoteNextNumber: 1 },
+    });
+
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (err) {
+    console.error("clearAllData", err);
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+/** Creates a starter rate card so quoting works out of the box. */
+export async function createStarterServices(): Promise<ActionResult> {
+  try {
+    const user = await getCurrentUser();
+    const settings = await getSettings();
+    const existing = await prisma.service.count({ where: { userId: user.id } });
+    if (existing > 0) return { ok: false, error: "You already have services" };
+
+    const rate = settings.defaultHourlyRate;
+    await prisma.service.createMany({
+      data: [
+        {
+          userId: user.id,
+          name: "Website development",
+          pricingType: "Hourly",
+          defaultRate: rate,
+          description: "Marketing sites, CMS work, performance and SEO fixes.",
+        },
+        {
+          userId: user.id,
+          name: "Web application development",
+          pricingType: "Hourly",
+          defaultRate: Math.round(rate * 1.15),
+          description: "Full-stack product work: front end, API, database.",
+        },
+        {
+          userId: user.id,
+          name: "Mobile application development",
+          pricingType: "Hourly",
+          defaultRate: Math.round(rate * 1.25),
+          description: "iOS and Android builds, plus store submission.",
+        },
+        {
+          userId: user.id,
+          name: "Website maintenance",
+          pricingType: "Monthly",
+          defaultRate: 250,
+          description: "Updates, dependency patching, backups and small fixes.",
+        },
+        {
+          userId: user.id,
+          name: "Custom software",
+          pricingType: "Fixed",
+          defaultRate: 0,
+          description: "Internal tools and integrations, quoted per project.",
+        },
+        {
+          userId: user.id,
+          name: "Technical consulting",
+          pricingType: "Hourly",
+          defaultRate: Math.round(rate * 1.5),
+          description: "Architecture reviews, audits and estimate support.",
+        },
+      ],
+    });
+
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}

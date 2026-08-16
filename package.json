@@ -7,15 +7,12 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "next lint",
-    "db:push": "prisma db push",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:reset": "npm run env && rm -f prisma/dev.db && prisma db push && tsx prisma/seed.ts",
-    "setup": "npm run env && prisma generate && prisma db push && tsx prisma/seed.ts",
-    "env": "node -e \"const f=require('fs');if(!f.existsSync('.env'))f.copyFileSync('.env.example','.env')\""
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "env": "node -e \"const f=require('fs');if(!f.existsSync('.env'))f.copyFileSync('.env.example','.env')\"",
+    "setup": "npm run env && prisma generate && prisma db push",
+    "db:push": "npm run env && prisma db push",
+    "db:reset": "npm run env && rm -f prisma/dev.db && prisma db push",
+    "demo:load": "npm run env && tsx prisma/seed-demo.ts",
+    "demo:clear": "npm run db:reset"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

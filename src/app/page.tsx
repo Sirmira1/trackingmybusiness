@@ -25,6 +25,7 @@ import {
   StatusBadge,
 } from "@/components/ui";
 import { QuickActions } from "@/components/quick-actions";
+import { Welcome } from "@/components/welcome";
 import {
   CategoryDonut,
   EstimateVsActual,
@@ -37,7 +38,16 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const { stats, activeProjects, charts, upcoming } = await getDashboard();
+  const { stats, activeProjects, charts, upcoming, setup } = await getDashboard();
+
+  if (setup.isEmpty) {
+    return (
+      <Welcome
+        hasBusinessDetails={setup.hasBusinessDetails}
+        hasServices={setup.hasServices > 0}
+      />
+    );
+  }
 
   const greeting = (() => {
     const hour = new Date().getHours();

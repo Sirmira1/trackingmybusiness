@@ -1,8 +1,13 @@
 /**
- * Seeds a realistic ~18 months of freelance development business history so
- * every screen, chart and calculation has something meaningful to show.
+ * OPTIONAL sample data. This is NOT loaded during setup — a fresh install
+ * starts completely empty so the first client you add is a real one.
  *
- *   npm run db:seed        (or `npm run db:reset` to start clean)
+ * Run it only if you want to explore the app with a populated business:
+ *
+ *   npm run demo:load     load ~18 months of a fictional business
+ *   npm run demo:clear    wipe everything back to an empty database
+ *
+ * WARNING: demo:load deletes any existing data first.
  */
 
 import { PrismaClient } from "@prisma/client";
@@ -27,7 +32,7 @@ const daysAgo = (n: number) => new Date(today.getTime() - n * DAY);
 const daysAhead = (n: number) => new Date(today.getTime() + n * DAY);
 
 async function main() {
-  console.log("Clearing existing data…");
+  console.log("Loading sample data — this deletes any existing records…");
   // Order matters: children before parents.
   await prisma.notification.deleteMany();
   await prisma.changeRequest.deleteMany();
@@ -1458,7 +1463,7 @@ async function main() {
   }
   console.log(`Created ${docSpecs.length} documents`);
 
-  console.log("\nSeed complete.");
+  console.log("\nSample business loaded. Run `npm run demo:clear` to wipe it.");
 }
 
 main()

@@ -13,19 +13,45 @@ It is built to answer the questions that matter when you work for yourself:
 
 ```bash
 npm install
-npm run setup     # generate the Prisma client, create the SQLite DB, seed demo data
+npm run setup     # generate the Prisma client and create an empty database
 npm run dev       # http://localhost:3000
 ```
 
-`npm run setup` seeds ~18 months of a realistic demo business (8 clients, 12
-projects, 400+ time entries, invoices, payments, expenses) so every screen and
-chart has something to show. To start from an empty database:
+That's it. The database starts **completely empty** — the first client you add is
+a real one. On first load the dashboard shows a short setup path, and the
+**Guide** page (in the sidebar, or at `/guide`) is a full tutorial: what every
+module does, the everyday workflows, and how each number is calculated.
+
+### Optional: look around with sample data first
 
 ```bash
-rm -f prisma/dev.db && npx prisma db push
+npm run demo:load    # load ~18 months of a fictional business
+npm run demo:clear   # wipe it and go back to empty
 ```
 
-`npm run db:reset` re-creates the database and re-seeds the demo data.
+`demo:load` deletes whatever is in the database first, so only run it before you
+start entering real work. You can also clear everything from inside the app:
+**Settings → Data & backup → Danger zone**.
+
+### Other commands
+
+```bash
+npm run db:reset     # drop and recreate an empty database
+npm run build        # production build
+npx tsc --noEmit     # type check
+```
+
+## Learning the app
+
+Open **Guide** in the sidebar. It has four sections:
+
+- **Getting started** — a setup checklist that ticks itself off as you go, plus
+  keyboard shortcuts and the habits that make the numbers trustworthy
+- **What's in the app** — every module, what it's for, and what's inside it
+- **Everyday workflows** — new enquiry, a normal working day, billing a client,
+  handling scope creep, wrapping up, month end and tax time
+- **How the numbers work** — revenue vs outstanding, effective and projected
+  rates, profit and margin, derived invoice status, tax and discounts
 
 ## Stack
 
@@ -88,7 +114,7 @@ prisma/
                        invoices/items, payments, expenses, services, recurring,
                        events, communications, documents, change requests,
                        notifications
-  seed.ts              realistic demo business
+  seed-demo.ts         optional sample business (never loaded automatically)
 src/
   app/                 one folder per module: a server page that loads data +
                        a client view that renders and filters it
@@ -112,6 +138,12 @@ Adding a field is usually two edits: the Prisma model, and its entry in
 Currency defaults to **CAD** with `en-CA` formatting, and tax is configured
 rather than hardcoded: set the name (HST, GST, GST+PST, VAT…) and rate in
 Settings. Existing invoices and quotes keep the rate they were issued with.
+
+## Your data
+
+Everything lives in one SQLite file at `prisma/dev.db` on your own machine. Copy
+that file and you have a complete backup; there is no cloud account and nothing
+leaves your computer.
 
 ## Exporting your data
 

@@ -28,6 +28,7 @@ import {
   Wallet,
   X,
   Zap,
+  BookOpen,
 } from "lucide-react";
 import { useApp, useTheme } from "./context";
 import { QuickActions } from "./quick-actions";
@@ -78,6 +79,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { href: "/communications", label: "Communications", icon: MessageSquare },
       { href: "/documents", label: "Documents", icon: FolderOpen },
       { href: "/settings", label: "Settings", icon: SettingsIcon },
+      { href: "/guide", label: "Guide", icon: BookOpen },
     ],
   },
 ];

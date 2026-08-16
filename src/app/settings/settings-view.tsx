@@ -2,15 +2,16 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Database, Download, Upload } from "lucide-react";
+import { AlertTriangle, Check, Database, Download, Upload } from "lucide-react";
 import {
   CURRENCIES,
   PROJECT_STATUSES,
   TASK_STATUSES,
 } from "@/lib/constants";
-import { saveSettings } from "@/lib/actions";
+import { clearAllData, saveSettings } from "@/lib/actions";
 import { Card, PageHeader } from "@/components/ui";
 import { Tabs } from "@/components/tabs";
+import { Modal } from "@/components/modal";
 
 type Settings = Record<string, string | number | boolean>;
 
@@ -342,6 +343,20 @@ export function SettingsView({ settings }: { settings: Settings }) {
                 </Card>
 
                 <Card className="lg:col-span-2">
+                  <h3 className="section-title mb-1">Where your data lives</h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Everything is in a single SQLite file at{" "}
+                    <code className="rounded bg-[var(--surface-2)] px-1 py-0.5">
+                      prisma/dev.db
+                    </code>
+                    . Copy that file and you have a complete backup. Nothing is sent
+                    anywhere — there is no cloud account behind this app.
+                  </p>
+                </Card>
+
+                <DangerZone />
+
+                <Card className="lg:col-span-2">
                   <h3 className="section-title mb-1">PDF documents</h3>
                   <p className="text-xs text-[var(--text-muted)]">
                     Open any invoice or quote and use <strong>Print / PDF</strong>. The
@@ -360,6 +375,85 @@ export function SettingsView({ settings }: { settings: Settings }) {
 }
 
 // ---------------------------------------------------------------------------
+
+/** Wipes every business record, keeping the account and these settings. */
+function DangerZone() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function wipe() {
+    setError(null);
+    startTransition(async () => {
+      const result = await clearAllData(confirmation);
+      if (!result.ok) {
+        setError(result.error ?? "Could not clear the data");
+        return;
+      }
+      setOpen(false);
+      setConfirmation("");
+      router.push("/");
+      router.refresh();
+    });
+  }
+
+  return (
+    <Card className="lg:col-span-2 border-[var(--red)]/40">
+      <h3 className="section-title mb-1 flex items-center gap-1.5 text-[var(--red)]">
+        <AlertTriangle size={13} /> Danger zone
+      </h3>
+      <p className="mb-3 text-xs text-[var(--text-muted)]">
+        Deletes every client, lead, project, task, time entry, quote, invoice,
+        payment, expense, document and note. Your business details above are kept,
+        and invoice and quote numbering restarts at 1. Export a backup first if you
+        might want any of it back.
+      </p>
+      <button className="btn btn-danger btn-sm" onClick={() => setOpen(true)}>
+        Delete all business data
+      </button>
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Delete all business data?"
+        size="sm"
+        footer={
+          <>
+            <button
+              className="btn btn-ghost"
+              onClick={() => setOpen(false)}
+              disabled={pending}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-danger"
+              onClick={wipe}
+              disabled={pending || confirmation !== "DELETE"}
+            >
+              {pending ? "Deleting…" : "Delete everything"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--text-muted)]">
+          This cannot be undone. Type <strong className="text-[var(--text)]">DELETE</strong>{" "}
+          to confirm.
+        </p>
+        <input
+          className="input mt-3"
+          value={confirmation}
+          onChange={(e) => setConfirmation(e.target.value)}
+          placeholder="DELETE"
+          autoFocus
+        />
+        {error && <p className="mt-2 text-xs text-[var(--red)]">{error}</p>}
+      </Modal>
+    </Card>
+  );
+}
 
 type FieldProps = {
   label: string;

@@ -420,8 +420,24 @@ export async function getDashboard() {
       .reduce((s, r) => s + monthlyEquivalent(r.amount, r.frequency), 0),
   );
 
+  // A brand-new install shows a guided welcome instead of a wall of zeroes.
+  const isEmpty =
+    biz.clients.length === 0 &&
+    biz.projects.length === 0 &&
+    biz.leads.length === 0 &&
+    biz.invoices.length === 0 &&
+    biz.timeEntries.length === 0 &&
+    biz.expenses.length === 0;
+
   return {
     settings: biz.settings,
+    setup: {
+      isEmpty,
+      hasBusinessDetails: Boolean(
+        biz.settings.businessName || biz.settings.ownerName,
+      ),
+      hasServices: await prisma.service.count({ where: { userId: biz.user.id } }),
+    },
     stats: {
       totalRevenue,
       revenueMonth,
